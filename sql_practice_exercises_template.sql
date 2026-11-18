@@ -585,12 +585,27 @@ LEFT JOIN products ON categories.category_id = products.category_id
 
 -- 1. Выведите заказ, клиента, филиал и ответственного сотрудника. Сохраните заказы без сотрудника.
 -- Запрос:
+SELECT o.order_id, c.full_name, b.branch_name, e.first_name
+FROM orders o
+LEFT JOIN customers c ON o.customer_id = c.customer_id
+LEFT JOIN branches b ON o.branch_id = b.branch_id
+LEFT JOIN employees e ON o.employee_id = e.employee_id
+WHERE e.employee_id IS NULL
 
 -- 2. Выведите товар, его категорию и поставщика.
 -- Запрос:
+SELECT p.product_name, c.category_name, s.supplier_name
+FROM products p
+LEFT JOIN categories c ON c.category_id = p.category_id
+LEFT JOIN suppliers s ON p.supplier_id = s.supplier_id
 
 -- 3. Выведите каждую позицию заказа с названием товара, количеством, ценой и ФИО клиента.
 -- Запрос:
+SELECT oi.product_id, p.product_name, oi.quantity, oi.unit_price, c.full_name
+FROM order_items oi
+JOIN products p ON oi.product_id = p.product_id
+JOIN orders o ON o.order_id = o.order_id
+JOIN customers c ON o.customer_id = c.customer_id
 
 -- 4. Покажите товар, филиал и свободный остаток для всех реально существующих складских записей.
 -- Запрос:
