@@ -610,21 +610,58 @@ JOIN customers c ON o.customer_id = c.customer_id
 -- 4. Покажите товар, филиал и свободный остаток для всех реально существующих складских записей.
 -- Запрос:
 
+SELECT p.product_name, b.branch_name, s.quantity
+FROM stocks s
+LEFT JOIN products p ON p.product_id = s.product_id
+LEFT JOIN branches b ON s.branch_id = b.branch_id
+WHERE s.quantity > 0
+ORDER by s.quantity ASC
+
 -- 5. Выведите каждого сотрудника и ФИО его руководителя (включая руководителей филиалов без начальника).
 -- Запрос:
+SELECT e.first_name, e.last_name, m.first_name, m.last_name
+FROM employees e
+LEFT JOIN employees m ON m.employee_id = e.manager_id
+ORDER BY e.first_name
 
 -- 6. Выведите клиента и имя пригласившего его клиента, когда `referred_by` заполнено.
 -- Запрос:
+SELECT c.full_name, r.full_name
+FROM customers c
+LEFT JOIN customers r ON r.referred_by  = c.customer_id
+WHERE r.full_name is not NULL
+ORDER BY c.full_name
 
 -- 7. Соедините `returns` с `order_items` **по двум полям** (`order_id`, `product_id`). Выведите цену возвращённой позиции.
 -- Запрос:
+SELECT r.product_id, oi.unit_price
+FROM returns r
+INNER JOIN order_items oi ON r.order_id = oi.order_id AND r.product_id = oi.product_id
 
 -- 8. Найдите по каждому филиалу суммарное число проданных единиц товара по завершённым заказам.
 -- Запрос:
+SELECT b.branch_id, SUM(oi.quantity) AS total_quantity
+FROM branches b
+INNER JOIN orders o ON b.branch_id = o.branch_id
+INNER JOIN order_items oi ON oi.order_id = o.order_id
+WHERE o.order_id IN (
+    SELECT order_id
+    FROM orders
+    GROUP BY order_id
+)
+GROUP BY b.branch_id
+ORDER BY b.branch_id
 
 -- 9. Проверьте, почему соединение заказов с `order_items` **и** `payments` без предварительной агрегации может завышать суммы. Продемонстрируйте и исправьте ошибку.
 -- Запрос:
 
+SELECT b.branch_id, SUM(oi.quantity)
+FROM branches b
+INNER JOIN orders o ON b.branch_id = o.branch_id
+INNER JOIN order_items oi ON oi.order_id = o.order_id
+GROUP by b.branch_id
+ORDER BY b.branch_id
+--когда агрегатная функция (SUM) применяется к данным, уже прошедшим через JOIN, результат может оказаться завышенным
 
 -- ===========================================================================
 -- Тема 11. Подзапросы: скалярные, `IN`, `EXISTS`, коррелированные
