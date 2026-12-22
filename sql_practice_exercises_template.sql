@@ -669,30 +669,87 @@ ORDER BY b.branch_id
 
 -- 1. Найдите товары дороже средней цены по всему каталогу.
 -- Запрос:
+SELECT product_name, list_price
+FROM products
+WHERE list_price > (SELECT AVG(list_price) FROM products)
 
 -- 2. Найдите сотрудников с зарплатой выше средней по компании.
 -- Запрос:
+SELECT first_name, last_name, salary
+FROM employees
+WHERE salary > (SELECT AVG(salary) FROM employees)
 
 -- 3. Найдите товары самого дорогого ценового сегмента: цена равна максимальной цене.
 -- Запрос:
+SELECT product_name, list_price
+FROM products
+WHERE list_price = (SELECT MAX(list_price) FROM products)
 
 -- 4. Найдите покупателей, совершивших хотя бы один `completed`-заказ (`EXISTS`).
 -- Запрос:
+SELECT DISTINCT customer_id
+FROM customers c
+WHERE EXISTS (
+    SELECT 1
+    FROM orders o
+    WHERE o.customer_id = c.customer_id AND o.status = 'completed'
+)
+ORDER BY customer_id
 
 -- 5. Найдите покупателей, у которых нет заказов (`NOT EXISTS`).
 -- Запрос:
+SELECT c.customer_id
+FROM customers c
+WHERE NOT EXISTS (
+    SELECT 1 
+    FROM orders o 
+    WHERE o.customer_id = c.customer_id
+)
+ORDER BY c.customer_id
 
 -- 6. Найдите товары, которые ни разу не встречались в `order_items`.
 -- Запрос:
+SELECT p.product_id
+FROM products p
+WHERE NOT EXISTS (
+    SELECT 1 
+    FROM order_items oi 
+    WHERE oi.product_id = p.product_id
+)
+ORDER BY p.product_id
 
 -- 7. Найдите заказы, у которых сумма строк выше средней суммы строк **по всем заказам**.
 -- Запрос:
+WITH order_sums AS (
+    SELECT order_id, SUM(quantity) AS total_quantity
+    FROM order_items
+    GROUP BY order_id
+)
+SELECT *
+FROM orders o
+JOIN order_sums os ON o.order_id = os.order_id
+WHERE os.total_quantity > (SELECT AVG(total_quantity) FROM order_sums)
 
 -- 8. Найдите сотрудников, чья зарплата выше средней **в их филиале** (коррелированный подзапрос).
 -- Запрос:
 
+SELECT e.first_name, e.salary, e.branch_id
+FROM employees e
+WHERE e.salary > (
+    SELECT AVG(e2.salary)
+    FROM employees e2
+    WHERE e2.branch_id = e.branch_id
+)
+
 -- 9. Получите по каждому товару цену, а также цену наиболее дорогого товара той же категории, не используя оконные функции.
 -- Запрос:
+SELECT p.product_id, p.list_price, max_p.max_price
+FROM products p
+CROSS JOIN (
+	SELECT category_id, MAX(list_price) AS max_price
+	FROM products
+	GROUP BY category_id) max_p
+WHERE p.category_id = max_p.category_id
 
 
 -- ===========================================================================
