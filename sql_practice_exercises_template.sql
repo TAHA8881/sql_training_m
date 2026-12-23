@@ -1965,28 +1965,157 @@ DROP INDEX IF EXISTS idx_products_attributes_gin;
 
 -- 1. Создайте SQL-функцию `fn_line_total(qty, price, discount_pct)`, возвращающую стоимость строки после скидки.
 -- Запрос:
+CREATE OR REPLACE FUNCTION fn_line_total(
+    qty numeric,
+    price numeric,
+    discount_pct numeric
+)
+RETURNS numeric AS $$
+DECLARE
+    total_before_discount numeric;
+    discount_amount numeric;
+BEGIN
+    total_before_discount := qty * price;
+    discount_amount := total_before_discount * discount_pct / 100.0;
+    RETURN total_before_discount - discount_amount;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
 
 -- 2. Создайте `fn_order_total(p_order_id INTEGER)`, рассчитывающую сумму заказа по всем его позициям, заказной скидке и доставке. Для несуществующего заказа предусмотрите понятное поведение.
 -- Запрос:
+CREATE OR REPLACE FUNCTION fn_order_total(p_order_id INTEGER)
+RETURNS numeric AS $$
+DECLARE
+    v_items_sum numeric;
+    v_order_discount numeric;
+    v_shipping_cost numeric;
+BEGIN
+    SELECT COALESCE(SUM(fn_line_total(qty, unit_price, discount_pct)), 0)
+    INTO v_items_sum
+    FROM order_items
+    WHERE order_id = p_order_id;
+
+    IF v_items_sum = 0 THEN
+        IF NOT EXISTS (SELECT 1 FROM orders WHERE order_id = p_order_id) THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+
+    SELECT discount_pct, shipping_cost
+    INTO v_order_discount, v_shipping_cost
+    FROM orders
+    WHERE order_id = p_order_id;
+
+    v_order_discount := COALESCE(v_order_discount, 0);
+    v_shipping_cost := COALESCE(v_shipping_cost, 0);
+
+    RETURN (v_items_sum * (100 - v_order_discount) / 100.0) + v_shipping_cost;
+END;
+$$ LANGUAGE plpgsql STABLE;
 
 -- 3. Напишите `fn_customer_order_count(p_customer_id INTEGER)`, возвращающую число заказов клиента.
 -- Запрос:
+CREATE OR REPLACE FUNCTION fn_customer_order_count(p_customer_id INTEGER)
+RETURNS BIGINT AS $$
+BEGIN
+    RETURN (
+        SELECT COUNT(*)
+        FROM orders
+        WHERE customer_id = p_customer_id
+    );
+END;
+$$ LANGUAGE plpgsql STABLE;
 
 -- 4. Создайте функцию, возвращающую таблицу из пяти самых дорогих товаров заданной категории (`RETURNS TABLE`).
 -- Запрос:
+CREATE OR REPLACE FUNCTION fn_top_5_expensive_products(p_category_id INTEGER)
+RETURNS TABLE (
+    product_id      INTEGER,
+    product_name    VARCHAR,
+    list_price      NUMERIC,
+    category_id     INTEGER,
+    sku             VARCHAR
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        p.product_id,
+        p.product_name,
+        p.list_price,
+        p.category_id,
+        p.sku
+    FROM products p
+    WHERE p.category_id = p_category_id
+      AND p.list_price IS NOT NULL
+    ORDER BY p.list_price DESC
+    LIMIT 5;
+END;
+$$ LANGUAGE plpgsql STABLE;
 
 -- 5. Напишите функцию, которая по цене возвращает текстовую метку `бюджетный`, `средний` или `премиум`.
 -- Запрос:
+CREATE OR REPLACE FUNCTION fn_price_tier(p_list_price NUMERIC)
+RETURNS VARCHAR AS $$
+BEGIN
+    IF p_list_price IS NULL OR p_list_price < 0 THEN
+        RETURN NULL;
+    END IF;
+    IF p_list_price <= 500 THEN
+        RETURN 'бюджетный';
+    ELSIF p_list_price <= 2000 THEN
+        RETURN 'средний';
+    ELSE
+        RETURN 'премиум';
+    END IF;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
 
 -- 6. Создайте процедуру `sp_hide_review(p_review_id BIGINT)`, которая меняет `is_published` на `FALSE`.
 -- Запрос:
 
+CREATE OR REPLACE PROCEDURE sp_hide_review(p_review_id BIGINT)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE reviews
+    SET is_published = FALSE
+    WHERE review_id = p_review_id;
+    IF NOT FOUND THEN
+        RAISE NOTICE 'Отзыв с ID % не найден — изменений нет.', p_review_id;
+    END IF;
+END;
+$$;
+
 -- 7. Доработайте процедуру: если отзыв не найден, выдавайте понятную ошибку (`RAISE EXCEPTION`).
 -- Запрос:
+CREATE OR REPLACE PROCEDURE sp_hide_review(p_review_id BIGINT)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_rows_affected INTEGER;
+BEGIN
+    UPDATE reviews
+    SET is_published = FALSE
+    WHERE review_id = p_review_id;
+
+    GET DIAGNOSTICS v_rows_affected = ROW_COUNT;
+
+    IF v_rows_affected = 0 THEN
+        RAISE EXCEPTION 'Отзыв с ID % не найден. Невозможно скрыть публикацию.', p_review_id
+            USING ERRCODE = 'P0001'; 
+    END IF;
+END;
+$$;
 
 -- 8. Сравните вызовы `SELECT fn_...(...)` и `CALL sp_...(...)`. Объясните, чем функция отличается от процедуры.
 -- Запрос:
 
+--Функции (вызываются через SELECT, всегда возвращают значение, подходят для вычислений и встраиваются
+--в запросы, могут быть IMMUTABLE/STABLE и участвовать в оптимизации) используют,
+--когда нужно посчитать или получить данные.
+--Процедуры (вызываются через CALL, не возвращают результат как функции, зато могут менять данные и
+--управлять транзакциями) нужны для действий вроде обновления записей — как sp_hide_review,
+--которая ставит is_published = FALSE и при отсутствии отзыва выбрасывает понятную ошибку.
 
 -- ===========================================================================
 -- Тема 24. Триггеры и автоматическая проверка данных
