@@ -895,33 +895,72 @@ WHERE branch_id = 1
 
 -- 1. Выведите фамилию и имя сотрудника одной строкой (`CONCAT` или `||`).
 -- Запрос:
+SELECT last_name || ' ' || first_name AS full_name
+FROM employees
+или 
+SELECT CONCAT(last_name, ' ', first_name) AS full_name
+FROM employees
 
 -- 2. Получите доменную часть email покупателей (`SPLIT_PART`).
 -- Запрос:
+SELECT email, SPLIT_PART(email, '@', 2) AS domain
+FROM customers
 
 -- 3. Найдите клиентов, чьё имя содержит подстроку `Мар` без учёта регистра.
 -- Запрос:
+SELECT customer_id, full_name
+FROM customers
+WHERE full_name ILIKE '%Мар%'
 
 -- 4. Сформируйте метку заказа вида `ORDER-000123` (`LPAD`).
 -- Запрос:
+SELECT order_id,
+    'ORDER-' || LPAD(order_id::text, 6, '0') AS order_label
+FROM orders
 
 -- 5. Выведите дату заказа отдельно от времени.
 -- Запрос:
+SELECT order_id,
+    TO_CHAR(order_date, 'YYYY-MM-DD') AS order_date_str,
+    TO_CHAR(order_date, 'HH24:MI:SS') AS order_time_str
+FROM orders
 
 -- 6. Подсчитайте заказы по годам и месяцам через `EXTRACT`.
 -- Запрос:
+SELECT
+    EXTRACT(YEAR FROM order_date) AS year,
+    EXTRACT(MONTH FROM order_date) AS month,
+    COUNT(*) AS orders_count
+FROM orders
+GROUP BY
+    EXTRACT(YEAR FROM order_date),
+    EXTRACT(MONTH FROM order_date)
+ORDER BY year, month
 
 -- 7. Найдите заказы за 2025 год включительно, не приводя `order_date` к строке.
 -- Запрос:
+SELECT *
+FROM orders
+WHERE order_date >= '2025-01-01' AND order_date <  '2026-01-01'
 
 -- 8. Выведите длительность доставки в днях (`delivered_at - shipped_at`).
 -- Запрос:
+SELECT order_id, shipped_at, delivered_at, (delivered_at::date - shipped_at::date) AS delivery_days
+FROM shipments
+WHERE delivered_at IS NOT NULL AND shipped_at IS NOT NULL
 
 -- 9. Найдите обращения, которые закрывали дольше трёх дней.
 -- Запрос:
+SELECT ticket_id, created_at, closed_at, (closed_at::date - created_at::date) AS days_to_close
+FROM support_tickets
+WHERE closed_at IS NOT NULL AND created_at IS NOT NULL AND (closed_at::date - created_at::date)
 
 -- 10. Выведите для каждого клиента полный возраст **на фиксированную дату `2026-11-01`** по `birth_date` (`AGE`).
 -- Запрос:
+SELECT customer_id, full_name, birth_date,
+    AGE(DATE '2026-11-01', birth_date) AS full_age
+FROM customers
+WHERE birth_date IS NOT NULL
 
 
 -- ===========================================================================
