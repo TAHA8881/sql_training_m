@@ -1718,24 +1718,134 @@ DROP MATERIALIZED VIEW IF EXISTS mv_monthly_sales_test;
 
 -- 1. Начните транзакцию, добавьте отзыв (новую пару клиент–товар), проверьте наличие и выполните `ROLLBACK`. Убедитесь, что строка исчезла.
 -- Запрос:
+CREATE TABLE reviews (
+    review_id SERIAL PRIMARY KEY,
+    customer_id INT NOT NULL,
+    product_id INT NOT NULL,
+    rating INT CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+)
+
+BEGIN;
+
+INSERT INTO reviews (customer_id, product_id, rating, comment)
+VALUES (123, 456, 5, 'Отличный товар, всё работает!');
+
+SELECT * FROM reviews
+WHERE customer_id = 123 AND product_id = 456;
+
+
+ROLLBACK
 
 -- 2. Повторите вставку с `COMMIT`. Убедитесь, что отзыв сохранился.
 -- Запрос:
+BEGIN;
+
+INSERT INTO reviews (customer_id, product_id, rating, comment)
+VALUES (123, 456, 5, 'Отличный товар, всё работает!');
+
+SELECT * FROM reviews
+WHERE customer_id = 123 AND product_id = 456;
+
+COMMIT;
+
+SELECT * FROM reviews
+WHERE customer_id = 123 AND product_id = 456;
 
 -- 3. Начните транзакцию и измените два отзыва; примените `SAVEPOINT`, измените ещё один, выполните `ROLLBACK TO SAVEPOINT` и зафиксируйте оставшиеся изменения.
 -- Запрос:
+BEGIN; 
+
+UPDATE reviews
+SET rating = 4, comment = 'Хороший товар, но есть нюансы'
+WHERE review_id = 101;
+
+UPDATE reviews
+SET rating = 5, comment = 'Всё отлично, рекомендую'
+WHERE review_id = 102;
+
+SAVEPOINT sp_after_two_updates;
+
+UPDATE reviews
+SET rating = 2, comment = 'Разочарован, не советую'
+WHERE review_id = 103;
+
+ROLLBACK TO SAVEPOINT sp_after_two_updates;
+
+COMMIT;
 
 -- 4. Создайте сохранение (savepoint) перед попыткой вставить запрещённый рейтинг 10. После ошибки откатитесь к savepoint и продолжите транзакцию.
 -- Запрос:
+BEGIN;
+
+UPDATE reviews
+SET comment = 'Проверяем работу savepoint'
+WHERE review_id = 101;
+
+SAVEPOINT sp_before_invalid_insert;
+
+INSERT INTO reviews (customer_id, product_id, rating, comment)
+VALUES (999, 888, 10, 'Этот отзыв не должен сохраниться');
+
+ROLLBACK TO SAVEPOINT sp_before_invalid_insert;
+
+INSERT INTO reviews (customer_id, product_id, rating, comment)
+VALUES (999, 888, 4, 'А этот отзыв уже с правильным рейтингом и сохранится');
+
+SELECT * FROM reviews
+WHERE customer_id = 999 AND product_id = 888;
+
+COMMIT;
 
 -- 5. В двух отдельных подключениях посмотрите, когда становится видна запись, вставленная в незавершённой транзакции другого подключения (`READ COMMITTED`).
 -- Запрос:
+BEGIN;
+
+INSERT INTO reviews (customer_id, product_id, rating, comment)
+VALUES (555, 777, 5, 'Тест изоляции: строка ещё не видна другим');
+
+
+SELECT * FROM reviews
+WHERE customer_id = 555 AND product_id = 777;
+
+
+COMMIT;
+
+
+SELECT * FROM reviews
+WHERE customer_id = 555 AND product_id = 777;
+
 
 -- 6. В двух подключениях исследуйте блокировку строки через `SELECT ... FOR UPDATE` на конкретном `product_reviews.review_id`; затем завершите транзакцию, снимая блокировку.
 -- Запрос:
+INSERT INTO product_reviews (customer_id, product_id, rating, comment)
+VALUES (1, 1, 4, 'Тест блокировки')
+RETURNING review_id;
+
+BEGIN;
+
+SELECT *
+FROM product_reviews
+WHERE review_id = 101
+FOR UPDATE;
+
+UPDATE product_reviews
+SET rating = 5
+WHERE review_id = 101;
+
+COMMIT;
+
+SELECT review_id, rating, comment
+FROM product_reviews
+WHERE review_id = 101;
+
 
 -- 7. Объясните, почему транзакция важна при списании остатков и создании заказа, даже если обе команды сами по себе корректны.
 -- Запрос:
+-- Транзакция нужна, чтобы списание остатков и создание заказа выполнялись как единое действие:
+-- при любой ошибке всё откатится, а при успехе база останется в согласованном состоянии
+-- и будет защищена от конфликтов при параллельной работе.
 
 
 -- ===========================================================================
