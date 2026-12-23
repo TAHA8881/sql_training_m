@@ -833,21 +833,60 @@ ORDER BY total_orders DESC
 
 -- 1. Получите единый список городов из `customers` и `branches` без повторений.
 -- Запрос:
+SELECT city
+FROM customers
+UNION
+SELECT city
+FROM branches
+ORDER BY city
 
 -- 2. Сделайте тот же список, но сохраните повторения (`UNION ALL`); сравните количество строк.
 -- Запрос:
+SELECT city
+FROM customers
+UNION ALL
+SELECT city
+FROM branches
+ORDER BY city
+-- 326 строки, до этого было 9
 
 -- 3. Найдите города, которые есть и у клиентов, и у филиалов (`INTERSECT`).
 -- Запрос:
+SELECT city
+FROM customers
+INTERSECT
+SELECT city
+FROM branches
+ORDER BY city
 
 -- 4. Найдите города клиентов, в которых нет филиалов (`EXCEPT`).
 -- Запрос:
+SELECT city
+FROM customers
+EXCEPT
+SELECT city
+FROM branches
+ORDER BY city
 
 -- 5. Составьте единый список email клиентов и сотрудников с добавленным столбцом `source_type` (`customer` / `employee`).
 -- Запрос:
+SELECT email, 'customer' AS source_type
+FROM customers
+UNION ALL
+SELECT email, 'employee' AS source_type
+FROM employees
+ORDER BY source_type, email
 
 -- 6. Получите IDs товаров, продававшихся в завершённых заказах, но отсутствующих в текущих складских остатках филиала 1.
 -- Запрос:
+SELECT product_id
+FROM order_items oi
+JOIN orders o ON o.order_id = oi.order_id
+WHERE o.status = 'completed'
+EXCEPT
+SELECT product_id
+FROM stocks
+WHERE branch_id = 1
 
 
 -- ===========================================================================
