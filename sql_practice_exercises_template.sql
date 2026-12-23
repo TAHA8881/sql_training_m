@@ -1240,21 +1240,142 @@ ORDER BY customer_id, order_id
 
 -- 1. Получите дерево всех товарных категорий: идентификатор, название и глубину относительно корня.
 -- Запрос:
+WITH RECURSIVE category_tree AS (
+    SELECT
+        category_id,
+        category_name,
+        parent_id,
+        0 AS depth
+    FROM categories
+    WHERE parent_id IS NULL
+
+    UNION ALL
+
+    SELECT
+        c.category_id,
+        c.category_name,
+        c.parent_id,
+        ct.depth + 1
+    FROM categories c
+    JOIN category_tree ct
+        ON c.parent_id = ct.category_id
+)
+SELECT
+    category_id,
+    category_name,
+    parent_id,
+    depth
+FROM category_tree
+ORDER BY depth, category_name
 
 -- 2. Сформируйте полный путь категории, например `Электроника / Ноутбуки`.
 -- Запрос:
+WITH RECURSIVE category_tree AS (
+    SELECT category_id, category_name, parent_id, 0 AS depth, category_name::text AS full_path
+    FROM categories
+    WHERE parent_id IS NULL
+
+    UNION ALL
+
+    SELECT c.category_id, c.category_name, c.parent_id, ct.depth + 1, ct.full_path || ' / ' || c.category_name
+    FROM categories c
+    JOIN category_tree ct ON c.parent_id = ct.category_id
+)
+SELECT
+    category_id,
+    category_name,
+    depth,
+    full_path
+FROM category_tree
+ORDER BY full_path
 
 -- 3. Покажите список подчинённых выбранного руководителя филиала, начиная с `employee_id = 1`.
 -- Запрос:
+WITH RECURSIVE subordinates AS (
+    SELECT e.employee_id, e.first_name, e.manager_id, 1 AS level,
+        ARRAY[e.employee_id] AS visited
+    FROM employees e
+    WHERE e.employee_id = 1
+
+    UNION ALL
+
+    SELECT e.employee_id, e.first_name, e.manager_id, s.level + 1, s.visited || e.employee_id
+    FROM employees e
+    JOIN subordinates s
+        ON e.manager_id = s.employee_id
+        AND NOT e.employee_id = ANY(s.visited)
+)
+SELECT employee_id, first_name, manager_id, level
+FROM subordinates
+WHERE employee_id <> 1
+ORDER BY level, first_name
 
 -- 4. Выведите сотрудников в иерархическом порядке и подпишите уровень вложенности.
 -- Запрос:
+WITH RECURSIVE employee_tree AS (
+    SELECT e.employee_id, e.first_name, e.manager_id, 0 AS level, e.first_name::text AS display_name,
+        ARRAY[e.employee_id] AS visited
+    FROM employees e
+    WHERE e.manager_id IS NULL
+
+    UNION ALL
+
+    SELECT e.employee_id, e.first_name, e.manager_id, s.level + 1, s.display_name || ' → ' || e.first_name, s.visited || e.employee_id
+    FROM employees e
+    JOIN employee_tree s
+        ON e.manager_id = s.employee_id
+        AND NOT e.employee_id = ANY(s.visited)
+)
+SELECT employee_id, manager_id, level,
+    REPEAT('    ', level) || first_name AS employee_indent
+FROM employee_tree
 
 -- 5. Рассчитайте количество товаров во **всём дереве** каждой корневой категории, включая все вложенные категории.
 -- Запрос:
+WITH RECURSIVE category_tree AS (
+    SELECT
+        category_id,
+        parent_id,
+        category_id AS root_id
+    FROM categories
+    WHERE parent_id IS NULL
+
+    UNION ALL
+
+    SELECT
+        c.category_id,
+        c.parent_id,
+        ct.root_id
+    FROM categories c
+    JOIN category_tree ct ON c.parent_id = ct.category_id
+)
+SELECT r.category_id  AS root_category_id, r.category_name,
+    COUNT(p.product_id) AS total_products
+FROM category_tree ct
+JOIN categories r ON r.category_id = ct.root_id 
+LEFT JOIN products p ON p.category_id = ct.category_id
+GROUP BY r.category_id, r.category_name
+ORDER BY total_products DESC
 
 -- 6. Напишите рекурсивный запрос для последовательности дат от `2026-10-01` до `2026-10-31` и соедините её с количеством заказов на каждую дату, чтобы показать даже дни с нулём заказов.
 -- Запрос:
+WITH RECURSIVE date_series AS (
+    SELECT '2026-10-01'::timestamp AS order_date
+
+    UNION ALL
+
+    SELECT order_date + INTERVAL '1 day'
+    FROM date_series
+    WHERE order_date < '2026-10-31'::timestamp
+)
+SELECT
+    ds.order_date::date AS order_date,
+    COALESCE(COUNT(o.order_id), 0) AS orders_count
+FROM date_series ds
+LEFT JOIN orders o
+    ON ds.order_date::date = o.order_date::date
+GROUP BY ds.order_date
+ORDER BY ds.order_date
 
 
 -- ===========================================================================
