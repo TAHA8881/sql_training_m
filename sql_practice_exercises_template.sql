@@ -1105,33 +1105,133 @@ LIMIT 1
 
 -- 1. Пронумеруйте товары в порядке убывания цены (`ROW_NUMBER`).
 -- Запрос:
+SELECT product_id, product_name, list_price,
+    ROW_NUMBER() OVER (ORDER BY list_price DESC NULLS LAST) AS price_rank
+FROM products
+ORDER BY price_rank
 
 -- 2. Пронумеруйте заказы каждого клиента по дате, отдельно в пределах каждого клиента.
 -- Запрос:
+SELECT customer_id, order_id, order_date,
+    ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date ASC NULLS LAST) AS customer_order_seq
+FROM orders
+ORDER BY customer_id, order_date
 
 -- 3. Для каждого филиала составьте рейтинг сотрудников по зарплате (`RANK` и `DENSE_RANK`). Сравните поведение функций при равных зарплатах.
 -- Запрос:
+SELECT e.branch_id, b.branch_name, e.employee_id, e.first_name, e.last_name, e.salary,
+    RANK() OVER (PARTITION BY e.branch_id ORDER BY e.salary DESC) AS salary_rank,
+    DENSE_RANK() OVER (PARTITION BY e.branch_id ORDER BY e.salary DESC) AS salary_dense_rank
+FROM employees e
+JOIN branches b ON e.branch_id = b.branch_id
+ORDER BY b.branch_name, salary_rank
 
 -- 4. Найдите **первый** заказ каждого клиента, сохранив дату и идентификатор заказа.
 -- Запрос:
+WITH ranked_orders AS (
+    SELECT customer_id, order_id, order_date,
+        ROW_NUMBER() OVER (
+            PARTITION BY customer_id
+            ORDER BY order_date ASC NULLS LAST
+        ) AS rn
+    FROM orders
+)
+SELECT customer_id, order_id, order_date
+FROM ranked_orders
+WHERE rn = 1
+ORDER BY customer_id
 
 -- 5. Выведите дату текущего и предыдущего заказа клиента (`LAG`), затем интервал между ними.
 -- Запрос:
+SELECT customer_id, order_id, order_date,
+    LAG(order_date) OVER (
+        PARTITION BY customer_id
+        ORDER BY order_date ASC, order_id ASC
+    ) AS prev_order_date,
+    order_date - LAG(order_date) OVER (
+        PARTITION BY customer_id
+        ORDER BY order_date ASC, order_id ASC
+    ) AS days_since_prev
+FROM orders
+ORDER BY customer_id, order_date
 
 -- 6. Для каждого филиала получите долю зарплаты сотрудника в общем фонде зарплаты филиала.
 -- Запрос:
+SELECT e.branch_id, b.branch_name, e.employee_id, e.employee_id, e.first_name, e.salary,
+    SUM(e.salary) OVER (PARTITION BY e.branch_id) AS branch_total_salary,
+    ROUND( e.salary * 100.0 / SUM(e.salary) OVER (PARTITION BY e.branch_id), 2) AS salary_share_percent
+FROM employees e
+JOIN branches b ON e.branch_id = b.branch_id
+ORDER BY b.branch_name, salary_share_percent DESC
 
 -- 7. Рассчитайте накопительную выручку **по месяцам** с начала 2024 года для завершённых заказов.
 -- Запрос:
+WITH monthly_revenue AS (
+    SELECT
+        DATE_TRUNC('month', order_date) AS month,
+        SUM(discount_amount) AS monthly_revenue
+    FROM orders
+    WHERE order_date >= '2024-01-01' AND status = 'completed'
+    GROUP BY DATE_TRUNC('month', order_date)
+)
+SELECT month, monthly_revenue, SUM(monthly_revenue) OVER (ORDER BY month) AS cumulative_revenue
+FROM monthly_revenue
+ORDER BY month
 
 -- 8. Рассчитайте скользящее среднее выручки за три месяца на основе агрегированных месячных данных.
 -- Запрос:
+WITH monthly_revenue AS (
+    SELECT
+        DATE_TRUNC('month', order_date) AS month,
+        SUM(discount_amount) AS monthly_revenue
+    FROM orders
+    WHERE status = 'completed'
+    GROUP BY DATE_TRUNC('month', order_date)
+)
+SELECT
+    month,
+    monthly_revenue,
+    ROUND(
+        AVG(monthly_revenue) OVER (
+            ORDER BY month
+            ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+        ), 2) AS rolling_avg_3m
+FROM monthly_revenue
+ORDER BY month
 
 -- 9. Найдите два самых дорогих товара в **каждой** категории (с детерминированной сортировкой при равенстве цен).
 -- Запрос:
+SELECT
+    category_id,
+    product_id,
+    product_name,
+    list_price
+FROM (
+    SELECT p.*,
+        ROW_NUMBER() OVER (
+            PARTITION BY p.category_id
+            ORDER BY p.list_price DESC NULLS LAST, p.product_id ASC
+        ) AS rn
+    FROM products p
+) t
+WHERE rn <= 2
+ORDER BY category_id, rn
 
 -- 10. Для каждого клиента сравните стоимость его заказа со средней стоимостью заказов этого же клиента.
 -- Запрос:
+SELECT
+    customer_id,
+    order_id,
+    discount_amount,
+    ROUND(AVG(discount_amount) OVER (PARTITION BY customer_id), 2) AS avg_customer_amount,
+    ROUND(discount_amount - AVG(discount_amount) OVER (PARTITION BY customer_id), 2) AS diff_from_avg,
+    CASE
+        WHEN discount_amount > AVG(discount_amount) OVER (PARTITION BY customer_id) THEN 'Выше среднего'
+        WHEN discount_amount < AVG(discount_amount) OVER (PARTITION BY customer_id) THEN 'Ниже среднего'
+        ELSE 'Равно среднему'
+    END AS comparison
+FROM orders
+ORDER BY customer_id, order_id
 
 
 -- ===========================================================================
