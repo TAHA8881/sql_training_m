@@ -1445,25 +1445,149 @@ FROM products
 
 -- 1. Сгруппируйте завершённые заказы по филиалам и годам; покажите количество заказов.
 -- Запрос:
+SELECT o.branch_id,
+    EXTRACT(YEAR FROM o.order_date) AS year,
+    COUNT(*) AS orders_count
+FROM orders o
+WHERE o.status = 'completed'
+GROUP BY ROLLUP (o.branch_id, EXTRACT(YEAR FROM o.order_date))
+ORDER BY GROUPING(o.branch_id), o.branch_id, GROUPING(EXTRACT(YEAR FROM o.order_date)),
+    EXTRACT(YEAR FROM o.order_date)
 
 -- 2. С помощью `ROLLUP` добавьте итоги по филиалам и общий итог по компании.
 -- Запрос:
+SELECT
+    CASE
+        WHEN GROUPING(b.branch_name) = 0 AND GROUPING(EXTRACT(YEAR FROM o.order_date)) = 0 THEN b.branch_name
+        WHEN GROUPING(b.branch_name) = 0 AND GROUPING(EXTRACT(YEAR FROM o.order_date)) = 1 THEN b.branch_name || ' (Итого по филиалу)'
+        ELSE 'ВСЕГО ПО КОМПАНИИ'
+    END AS branch_label,
+    CASE
+        WHEN GROUPING(EXTRACT(YEAR FROM o.order_date)) = 0 THEN EXTRACT(YEAR FROM o.order_date)::int
+        ELSE NULL
+    END AS year,
+    COUNT(*) AS orders_count,
+    ROUND(COALESCE(SUM(o.discount_amount), 0), 2) AS total_discounts,
+    ROUND(COALESCE(SUM(o.delivery_fee), 0), 2) AS total_delivery_fees
+FROM orders o
+JOIN branches b ON o.branch_id = b.branch_id
+WHERE o.status = 'completed'
+GROUP BY ROLLUP (b.branch_name, EXTRACT(YEAR FROM o.order_date))
+ORDER BY
+    GROUPING(b.branch_name),
+    b.branch_name,
+    GROUPING(EXTRACT(YEAR FROM o.order_date)),
+    EXTRACT(YEAR FROM o.order_date)
 
 -- 3. Через `GROUPING SETS` одновременно получите количество заказов по годам, по филиалам и по всей компании.
 -- Запрос:
+SELECT
+    CASE
+        WHEN GROUPING(b.branch_name) = 0 AND GROUPING(EXTRACT(YEAR FROM o.order_date)) = 0 THEN b.branch_name
+        WHEN GROUPING(b.branch_name) = 0 AND GROUPING(EXTRACT(YEAR FROM o.order_date)) = 1 THEN b.branch_name || ' (Итого по филиалу)'
+        WHEN GROUPING(b.branch_name) = 1 AND GROUPING(EXTRACT(YEAR FROM o.order_date)) = 0 THEN 'ВСЕГО ПО ГОДУ: ' || EXTRACT(YEAR FROM o.order_date)::text
+        ELSE 'ВСЕГО ПО КОМПАНИИ'
+    END AS branch_label,
+    CASE
+        WHEN GROUPING(EXTRACT(YEAR FROM o.order_date)) = 0 THEN EXTRACT(YEAR FROM o.order_date)::int
+        ELSE NULL
+    END AS year,
+    COUNT(*) AS orders_count,
+    ROUND(COALESCE(SUM(o.discount_amount), 0), 2) AS total_discounts,
+    ROUND(COALESCE(SUM(o.delivery_fee), 0), 2) AS total_delivery_fees
+FROM orders o
+JOIN branches b ON o.branch_id = b.branch_id
+WHERE o.status = 'completed'
+GROUP BY GROUPING SETS (
+    (b.branch_name, EXTRACT(YEAR FROM o.order_date)),
+    (b.branch_name),
+    (EXTRACT(YEAR FROM o.order_date)),
+    ()
+)
+ORDER BY
+    GROUPING(b.branch_name),
+    b.branch_name,
+    GROUPING(EXTRACT(YEAR FROM o.order_date)),
+    EXTRACT(YEAR FROM o.order_date)
 
 -- 4. Рассчитайте медианную цену всех товаров (`percentile_cont`). Сравните её со средней.
 -- Запрос:
+SELECT 
+    ROUND(AVG(oi.unit_price), 2) AS avg_price,
+    ROUND(CAST(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY oi.unit_price) AS numeric), 2) AS median_price,
+    ROUND(
+        (AVG(oi.unit_price) - CAST(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY oi.unit_price) AS numeric)) 
+        / NULLIF(CAST(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY oi.unit_price) AS numeric), 0) 
+        * 100, 2
+    ) AS diff_percent
+FROM order_items oi
 
 -- 5. Постройте сводную таблицу: строки — филиалы, столбцы — статусы заказов, значения — число заказов (`FILTER`).
 -- Запрос:
+SELECT
+    b.branch_name,
+    COUNT(*) FILTER (WHERE o.status = 'completed') AS completed,
+    COUNT(*) FILTER (WHERE o.status = 'pending') AS pending,
+    COUNT(*) FILTER (WHERE o.status = 'cancelled') AS cancelled,
+    COUNT(*) FILTER (WHERE o.status = 'shipped') AS shipped,
+    COUNT(*) AS total_orders
+FROM orders o
+JOIN branches b ON o.branch_id = b.branch_id
+GROUP BY b.branch_name
+ORDER BY b.branch_name
 
 -- 6. Рассчитайте вклад каждого товара в выручку завершённых заказов, затем определите товары, которые в сумме дают первые 80% общей выручки (ABC/Pareto-анализ с оконной суммой).
 -- Запрос:
+WITH product_revenue AS (
+    SELECT
+        oi.product_id,
+        SUM(oi.unit_price * oi.quantity) AS revenue
+    FROM order_items oi
+    JOIN orders o ON oi.order_id = o.order_id
+    WHERE o.status = 'completed'
+    GROUP BY oi.product_id
+),
+ranked_products AS (
+    SELECT product_id, revenue,
+        SUM(revenue) OVER (ORDER BY revenue DESC) AS cum_revenue,
+        SUM(revenue) OVER () AS total_revenue
+    FROM product_revenue
+),
+shares AS (
+    SELECT product_id, revenue,
+ ROUND(100.0 * revenue / total_revenue, 2) AS revenue_share_pct,
+        ROUND(100.0 * cum_revenue / total_revenue, 2) AS cum_share_pct
+    FROM ranked_products
+)
+SELECT product_id, revenue, revenue_share_pct, cum_share_pct
+FROM shares
+WHERE cum_share_pct <= 80
+ORDER BY revenue DESC
 
 -- 7. Постройте таблицу «месяц регистрации — число зарегистрировавшихся — число из них с хотя бы одним завершённым заказом». Избегайте задвоения клиентов.
 -- Запрос:
 
+WITH monthly_reg AS (
+    SELECT
+        customer_id,
+        DATE_TRUNC('month', registered_at)::date AS reg_month
+    FROM customers
+),
+completed_orders AS (
+    SELECT DISTINCT
+        customer_id
+    FROM orders
+    WHERE status = 'completed'
+)
+SELECT
+    mr.reg_month,
+    COUNT(mr.customer_id) AS registered_count,
+    COUNT(co.customer_id) AS with_completed_order
+FROM monthly_reg mr
+LEFT JOIN completed_orders co
+    ON mr.customer_id = co.customer_id
+GROUP BY mr.reg_month
+ORDER BY mr.reg_month
 
 -- ===========================================================================
 -- Тема 20. Представления: `VIEW` и `MATERIALIZED VIEW`
