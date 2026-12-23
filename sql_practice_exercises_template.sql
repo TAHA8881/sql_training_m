@@ -758,24 +758,73 @@ WHERE p.category_id = max_p.category_id
 
 -- 1. Для каждого товара добавьте категорию цены: `бюджетный` (до 2 000), `средний` (от 2 000 до 20 000 включительно), `премиум` (выше 20 000).
 -- Запрос:
+SELECT product_id, product_name, list_price,
+    CASE 
+        WHEN list_price < 2000 THEN 'бюджетный'
+        WHEN list_price BETWEEN 2000 AND 20000 THEN 'средний'
+        ELSE 'премиум'
+    END AS price_category
+FROM products
 
 -- 2. Замените отсутствующий номер телефона покупателя текстом `Не указан` (`COALESCE`).
 -- Запрос:
+SELECT customer_id, full_name,
+    COALESCE(phone, 'Не указан') AS phone_display
+FROM customers
 
 -- 3. Выведите на русском понятные названия статусов заказов, используя `CASE`.
 -- Запрос:
+SELECT order_id, customer_id, status,
+    CASE
+        WHEN status = 'new' THEN 'Новый заказ'
+        WHEN status = 'paid' THEN 'Оплачен'
+        WHEN status = 'shipped' THEN 'Отправлен'
+        WHEN status = 'completed' THEN 'Выполнен'
+        WHEN status = 'returned' THEN 'Возвращён'
+        WHEN status = 'cancelled' THEN 'Отменён'
+        ELSE 'Статус неизвестен'
+    END AS status_ru
+FROM orders
 
 -- 4. Добавьте к остаткам признак: `нет в наличии`, `мало` (свободно меньше 5), `достаточно`.
 -- Запрос:
+SELECT product_id, quantity,
+    CASE
+        WHEN quantity IS NULL OR quantity = 0 THEN 'нет в наличии'
+        WHEN quantity < 5 THEN 'мало'
+        ELSE 'достаточно'
+    END AS stock_status
+FROM stocks
 
 -- 5. Вычислите долю зарезервированного товара от общего количества. Избегайте деления на ноль через `NULLIF`.
 -- Запрос:
+SELECT product_id, reserved_qty, quantity,
+    reserved_qty::numeric / NULLIF(quantity, 0) AS reserved_share
+FROM stocks
 
 -- 6. Найдите для каждой ветки магазина долю завершённых заказов от всех её заказов в процентах.
 -- Запрос:
+SELECT branch_id,
+    COUNT(*) AS total_orders,
+    COUNT(*) FILTER (WHERE status = 'completed') AS completed_orders,
+    ROUND((COUNT(*) FILTER (WHERE status = 'completed')::numeric * 100)/ NULLIF(COUNT(*), 0), 2) AS completed_percent
+FROM orders
+GROUP BY branch_id
+ORDER BY branch_id
 
 -- 7. Рассчитайте рейтинг клиента по количеству заказов: 0 — `новый`, 1–5 — `обычный`, 6–15 — `постоянный`, 16+ — `VIP`.
 -- Запрос:
+SELECT customer_id,
+    COUNT(*) AS total_orders,
+    CASE
+        WHEN COUNT(*) = 0 THEN 'новый'
+        WHEN COUNT(*) BETWEEN 1 AND 5 THEN 'обычный'
+        WHEN COUNT(*) BETWEEN 6 AND 15 THEN 'постоянный'
+        ELSE 'VIP'
+    END AS customer_rating
+FROM orders
+GROUP BY customer_id
+ORDER BY total_orders DESC
 
 
 -- ===========================================================================
