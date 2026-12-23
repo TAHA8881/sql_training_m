@@ -1854,27 +1854,109 @@ WHERE review_id = 101;
 
 -- 1. Выполните `EXPLAIN` для поиска заказов клиента по `customer_id` и дате.
 -- Запрос:
+EXPLAIN
+SELECT *
+FROM orders
+WHERE customer_id = 123 AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
 
 -- 2. Создайте составной индекс на `orders(customer_id, order_date DESC)`; повторите `EXPLAIN (ANALYZE, BUFFERS)`.
 -- Запрос:
+CREATE INDEX IF NOT EXISTS idx_orders_customer_date_desc 
+ON orders (customer_id, order_date DESC);
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM orders
+WHERE customer_id = 123 AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
+ORDER BY order_date DESC;
 
 -- 3. Создайте частичный индекс на `orders(order_date)` только для `status = 'completed'` и сравните планы подходящих запросов.
 -- Запрос:
+CREATE INDEX IF NOT EXISTS idx_orders_completed_date 
+ON orders (order_date)
+WHERE status = 'completed'
+
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM orders
+WHERE status = 'completed'
+  AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
+ORDER BY order_date DESC;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM orders
+WHERE order_date BETWEEN '2024-01-01' AND '2024-01-31'
+ORDER BY order_date DESC;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM orders
+WHERE customer_id = 123
+  AND status = 'completed'
+  AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
+ORDER BY order_date DESC;
 
 -- 4. Сравните поведение индекса при фильтрации по первому полю составного индекса и по второму отдельно.
 -- Запрос:
+CREATE INDEX idx_orders_customer_date_desc 
+ON orders (customer_id, order_date DESC)
+
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM orders
+WHERE customer_id = 123;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM orders
+WHERE order_date BETWEEN '2024-01-01' AND '2024-01-31';
 
 -- 5. Создайте индекс на `LOWER(customer_email)` — **не выполняйте это задание буквально**: сначала убедитесь, что в таблице поле называется `email`, и исправьте выражение. Проверьте поиск без учёта регистра.
 -- Запрос:
 
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_name = 'orders' AND column_name LIKE '%email%';
+
+
+CREATE INDEX IF NOT EXISTS idx_orders_email_lower
+ON orders (LOWER(customer_email));
+
 -- 6. Создайте индекс `GIN` на `products(attributes)` и исследуйте запрос с оператором JSONB `@>`.
 -- Запрос:
+CREATE INDEX IF NOT EXISTS idx_products_attributes_gin
+ON products USING GIN (attributes);
+
+INSERT INTO products (product_name, category_id, supplier_id, sku, list_price, cost_price, created_at, attributes)
+VALUES
+  ('Ноутбук Pro', 1, 10, 'NB-PRO-SILVER', 1299.99, 950.00, NOW(), '{"color": "silver", "ram": "16GB", "cpu": "i7"}'),
+  ('Ноутбук Base', 1, 10, 'NB-BASE-BLK',   899.99,  620.00, NOW(), '{"color": "black", "ram": "8GB", "cpu": "i5"}'),
+  ('Монитор 27"',  1, 10, 'MON-27-4K',    349.99,  210.00, NOW(), '{"color": "black", "resolution": "4K", "refresh": "144Hz"}');
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM products
+WHERE attributes @> '{"ram": "16GB", "cpu": "i7"}';
+
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM products
+WHERE attributes @> '{"color": "black"}';
 
 -- 7. Посмотрите, какие индексы уже созданы автоматически из `PRIMARY KEY` и `UNIQUE`.
 -- Запрос:
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE tablename = 'products'
+ORDER BY indexname
 
 -- 8. Удалите индексы, созданные в упражнениях, и объясните компромисс между ускорением чтения и стоимостью вставок/обновлений.
 -- Запрос:
+DROP INDEX IF EXISTS idx_products_attributes_gin;
 
 
 -- ===========================================================================
