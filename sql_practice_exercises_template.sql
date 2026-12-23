@@ -1595,24 +1595,121 @@ ORDER BY mr.reg_month
 
 -- 1. Создайте `v_product_catalog`, показывающее ID товара, название, категорию, поставщика, цену и активность.
 -- Запрос:
+CREATE OR REPLACE VIEW v_product_catalog AS
+SELECT
+    p.product_id,
+    p.product_name,
+    c.category_name,
+    s.supplier_name,
+    p.list_price,
+    p.is_active
+FROM products p
+JOIN categories c ON p.category_id = c.category_id
+JOIN suppliers s ON p.supplier_id = s.supplier_id
 
 -- 2. Создайте `v_order_totals` с полями `order_id`, `customer_id`, `order_date`, `status`, `total_amount`. Учтите обе скидки и доставку.
 -- Запрос:
+CREATE OR REPLACE VIEW v_order_totals AS
+SELECT
+    o.order_id,
+    o.customer_id,
+    o.order_date,
+    o.status,
+    SUM(oi.quantity * oi.unit_price * (1 - COALESCE(oi.discount_pct, 0)) * (1 - COALESCE(o.discount_amount, 0))) + COALESCE(o.delivery_fee, 0) AS total_amount
+FROM orders o
+JOIN order_items oi
+    ON o.order_id = oi.order_id
+GROUP BY
+    o.order_id,
+    o.customer_id,
+    o.order_date,
+    o.status,
+    o.discount_amount,
+    o.delivery_fee
 
 -- 3. Используя `v_order_totals`, найдите 10 клиентов с наибольшей суммой завершённых заказов.
 -- Запрос:
+SELECT customer_id, SUM(total_amount) AS total_spent
+FROM v_order_totals
+WHERE status = 'completed'
+GROUP BY customer_id
+ORDER BY total_spent DESC
+LIMIT 10
 
 -- 4. Создайте `v_customer_stats`: количество заказов, дата первого заказа и сумма завершённых заказов по каждому клиенту. Включите клиентов без заказов.
 -- Запрос:
+CREATE OR REPLACE VIEW v_customer_stats AS
+SELECT c.customer_id,
+    COUNT(o.order_id) AS orders_count,
+    MIN(o.order_date) AS first_order_date,
+    COALESCE(SUM(CASE WHEN o.status = 'completed' THEN tot.total_amount ELSE 0 END), 0) AS completed_orders_total
+FROM customers c
+LEFT JOIN orders o ON c.customer_id = o.customer_id
+LEFT JOIN v_order_totals tot ON o.order_id = tot.order_id
+GROUP BY c.customer_id
 
 -- 5. Создайте материализованное представление `mv_monthly_sales` с выручкой завершённых заказов по месяцам.
 -- Запрос:
+CREATE MATERIALIZED VIEW mv_monthly_sales AS
+SELECT DATE_TRUNC('month', o.order_date)::date AS month,
+    SUM(tot.total_amount) AS revenue
+FROM orders o
+JOIN v_order_totals tot ON o.order_id = tot.order_id
+WHERE o.status = 'completed'
+GROUP BY DATE_TRUNC('month', o.order_date)
+ORDER BY month
 
 -- 6. Объясните и проверьте экспериментом, в чём разница между `VIEW` и `MATERIALIZED VIEW`, и обновите второе через `REFRESH MATERIALIZED VIEW`.
 -- Запрос:
+--VIEW — это «окно» в данные, которое каждый раз заново смотрит в таблицы. MATERIALIZED VIEW — это «копия» данных, которую периодически обновляешь.
+CREATE TABLE IF NOT EXISTS orders_test (
+    order_id SERIAL PRIMARY KEY,
+    order_date DATE NOT NULL,
+    status VARCHAR(50) NOT NULL,
+    total_amount NUMERIC(10, 2) NOT NULL
+);
+
+INSERT INTO orders_test (order_date, status, total_amount) VALUES
+('2024-01-05', 'completed', 1000),
+('2024-01-15', 'completed', 2000),
+('2024-02-03', 'completed', 1500),
+('2024-02-20', 'pending', 300);
+
+CREATE OR REPLACE VIEW v_monthly_sales_test AS
+SELECT
+    DATE_TRUNC('month', order_date)::date AS month,
+    SUM(total_amount) AS revenue
+FROM orders_test
+WHERE status = 'completed'
+GROUP BY DATE_TRUNC('month', order_date);
+
+CREATE MATERIALIZED VIEW mv_monthly_sales_test AS
+SELECT
+    DATE_TRUNC('month', order_date)::date AS month,
+    SUM(total_amount) AS revenue
+FROM orders_test
+WHERE status = 'completed'
+GROUP BY DATE_TRUNC('month', order_date)
+
+SELECT * FROM v_monthly_sales_test ORDER BY month;
+SELECT * FROM mv_monthly_sales_test ORDER BY month;
+
+INSERT INTO orders_test (order_date, status, total_amount)
+VALUES ('2024-01-25', 'completed', 500);
+
+SELECT * FROM v_monthly_sales_test ORDER BY month;
+SELECT * FROM mv_monthly_sales_test ORDER BY month;
+
+
+REFRESH MATERIALIZED VIEW mv_monthly_sales_test;
+
+SELECT * FROM mv_monthly_sales_test ORDER BY month
+
 
 -- 7. Просмотрите определение представления и удалите экспериментальное представление, которое больше не используется.
 -- Запрос:
+DROP VIEW IF EXISTS v_monthly_sales_test;
+DROP MATERIALIZED VIEW IF EXISTS mv_monthly_sales_test;
 
 
 -- ===========================================================================
