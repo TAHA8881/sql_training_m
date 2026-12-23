@@ -1384,27 +1384,59 @@ ORDER BY ds.order_date
 
 -- 1. Выведите `product_name` и значение `brand` из `products.attributes`.
 -- Запрос:
+SELECT product_name, attributes->>'brand' AS brand
+FROM products
 
 -- 2. Найдите все товары с цветом `black` через `attributes ->> 'color'`.
 -- Запрос:
+SELECT product_name, attributes->>'color' AS color
+FROM products
+WHERE attributes->>'color' = 'black'
 
 -- 3. Найдите товары, у которых гарантия составляет 24 месяца; корректно преобразуйте значение из JSONB к числу.
 -- Запрос:
+SELECT
+    product_name,
+    (attributes->>'warranty_months')::int AS warranty_months
+FROM products
+WHERE (attributes->>'warranty_months')::int = 24
 
 -- 4. Найдите восстановленные товары (`attributes.refurbished = true`).
 -- Запрос:
+SELECT product_name, attributes->>'refurbished' AS refurbished_text,
+    (attributes->>'refurbished')::boolean AS refurbished_bool
+FROM products
+WHERE attributes->>'refurbished' = 'true'
 
 -- 5. Найдите товары с тегом `sale` через `ANY(tags)`.
 -- Запрос:
+SELECT product_name, tags
+FROM products
+WHERE 'sale' = ANY(tags)
 
 -- 6. Выполните тот же поиск с оператором массива `@>`.
 -- Запрос:
+SELECT product_name, tags
+FROM products
+WHERE attributes @> '{"tags": ["sale"]}'
 
 -- 7. Сгруппируйте товары по `brand`, извлечённому из JSONB, и посчитайте их количество.
 -- Запрос:
+SELECT attributes->>'brand' AS brand, COUNT(*) AS products_count
+FROM products
+WHERE attributes ? 'brand'
+GROUP BY attributes->>'brand'
+ORDER BY products_count DESC
 
 -- 8. Сформируйте JSON-объект с полями `product_id`, `name`, `price` для каждого товара (`jsonb_build_object`).
 -- Запрос:
+SELECT
+    jsonb_build_object(
+        'product_id', product_id,
+        'name', product_name,
+        'price', list_price
+    ) AS product_json
+FROM products
 
 
 -- ===========================================================================
