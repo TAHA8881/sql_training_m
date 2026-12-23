@@ -969,24 +969,134 @@ WHERE birth_date IS NOT NULL
 
 -- 1. Используя CTE, сначала подсчитайте количество заказов по клиентам, затем выберите клиентов с более чем 10 заказами.
 -- Запрос:
+WITH orders_per_customer AS (
+    SELECT customer_id, COUNT(*) AS total_orders
+    FROM orders
+    GROUP BY customer_id
+)
+SELECT c.customer_id, c.full_name, opc.total_orders
+FROM customers c
+JOIN orders_per_customer opc ON c.customer_id = opc.customer_id
+WHERE opc.total_orders > 10
+ORDER BY opc.total_orders DESC
 
 -- 2. В CTE рассчитайте стоимость строк каждого заказа, затем получите 20 самых дорогих заказов.
 -- Запрос:
+WITH order_totals AS (
+    SELECT order_id, SUM(quantity * discount_pct) AS total_order_value
+    FROM order_items
+    GROUP BY order_id
+)
+SELECT o.order_id, o.order_date, ot.total_order_value
+FROM orders o
+JOIN order_totals ot ON o.order_id = ot.order_id
+ORDER BY ot.total_order_value DESC
+LIMIT 20
 
 -- 3. Рассчитайте выручку завершённых заказов по месяцам. Учтите скидку **на заказ** и стоимость доставки; используйте минимум два CTE.
 -- Запрос:
+WITH order_items_total AS (
+    SELECT order_id, SUM(quantity * unit_price) AS items_subtotal
+    FROM order_items
+    GROUP BY order_id
+),
+order_final_value AS (
+    SELECT o.order_id, o.order_date, oit.items_subtotal, o.discount_amount, o.delivery_fee,
+        (oit.items_subtotal - o.discount_amount + o.delivery_fee) AS final_revenue
+    FROM orders o
+    JOIN order_items_total oit ON o.order_id = oit.order_id
+    WHERE o.status = 'completed'
+)
+SELECT
+    EXTRACT(YEAR FROM order_date)   AS year,
+    EXTRACT(MONTH FROM order_date) AS month,
+    TO_CHAR(order_date, 'YYYY-MM')  AS year_month,
+    COUNT(*)                        AS completed_orders,
+    SUM(final_revenue)              AS total_revenue,
+    AVG(final_revenue)              AS avg_order_value
+FROM order_final_value
+GROUP BY
+    EXTRACT(YEAR FROM order_date),
+    EXTRACT(MONTH FROM order_date),
+    TO_CHAR(order_date, 'YYYY-MM')
+ORDER BY year, month
 
 -- 4. Сначала рассчитайте продажи по `product_id`, затем присоедините названия товаров и выведите топ-10.
 -- Запрос:
+WITH product_sales AS (
+    SELECT product_id, SUM(quantity) AS total_qty, SUM(quantity * unit_price) AS total_revenue
+    FROM order_items
+    GROUP BY product_id
+)
+SELECT ps.product_id, p.product_name, ps.total_qty, ps.total_revenue
+FROM product_sales ps
+JOIN products p ON ps.product_id = p.product_id
+ORDER BY ps.total_revenue DESC
+LIMIT 10
 
 -- 5. Создайте CTE с клиентами без заказов и получите распределение этих клиентов по городам.
 -- Запрос:
+WITH customers_without_orders AS (
+    SELECT c.customer_id, c.city
+    FROM customers c
+    LEFT JOIN orders o ON c.customer_id = o.customer_id
+    WHERE o.order_id IS NULL
+)
+SELECT city, COUNT(*) AS customers_count
+FROM customers_without_orders
+GROUP BY city
+ORDER BY customers_count DESC
 
 -- 6. В одном запросе сравните плановую стоимость заказа и успешные платежи по нему; для многострочных оплат примените **раздельную предварительную агрегацию**, чтобы избежать задвоения.
 -- Запрос:
+WITH order_planned_cost AS (
+    SELECT o.order_id,
+        COALESCE(SUM(oi.quantity * oi.unit_price), 0) - COALESCE(o.discount_amount, 0) + COALESCE(o.delivery_fee, 0) AS planned_cost
+    FROM orders o
+    LEFT JOIN order_items oi ON oi.order_id = o.order_id
+    GROUP BY o.order_id, o.discount_amount, o.delivery_fee
+),
+payments_per_order AS (
+    SELECT order_id, SUM(amount) AS paid_amount, COUNT(*) AS payments_count
+    FROM payments
+    WHERE status = 'succeeded'
+    GROUP BY order_id
+)
+SELECT opc.order_id, opc.planned_cost, ppo.paid_amount, ppo.payments_count, ppo.paid_amount - opc.planned_cost AS difference,
+    CASE
+        WHEN ppo.paid_amount >= opc.planned_cost THEN 'Оплачен полностью'
+        WHEN ppo.paid_amount > 0 THEN 'Оплачен частично'
+        ELSE 'Не оплачен'
+    END AS payment_status
+FROM order_planned_cost opc
+LEFT JOIN payments_per_order ppo ON opc.order_id = ppo.order_id
+ORDER BY ABS(ppo.paid_amount - opc.planned_cost) DESC NULLS LAST
 
 -- 7. С помощью нескольких CTE найдите филиал, где самая большая доля заказов со статусом `cancelled`.
 -- Запрос:
+WITH orders_per_branch AS (
+    SELECT branch_id, COUNT(*) AS total_orders
+    FROM orders
+    GROUP BY branch_id
+),
+cancelled_per_branch AS (
+    SELECT branch_id, COUNT(*) AS cancelled_orders
+    FROM orders
+    WHERE status = 'cancelled'
+    GROUP BY branch_id
+),
+branch_cancellation_share AS (
+    SELECT opb.branch_id, opb.total_orders,  COALESCE(cpb.cancelled_orders, 0) AS cancelled_orders,
+        ROUND(COALESCE(cpb.cancelled_orders, 0) * 100.0 / opb.total_orders, 2) AS cancellation_share_percent
+    FROM orders_per_branch opb
+    LEFT JOIN cancelled_per_branch cpb ON opb.branch_id = cpb.branch_id
+)
+
+SELECT b.branch_id, b.branch_name, bcs.total_orders, bcs.cancelled_orders, bcs.cancellation_share_percent
+FROM branch_cancellation_share bcs
+JOIN branches b ON bcs.branch_id = b.branch_id
+ORDER BY bcs.cancellation_share_percent DESC
+LIMIT 1
 
 
 -- ===========================================================================
